@@ -1,40 +1,192 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NoobFeed Game Finder</title><link rel="stylesheet" href="panel.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>NoobFeed Game Finder</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
 <body>
-<header><h1>Game Finder</h1><button id="sync">Sync</button></header>
-<div id="status" class="status">Loading…</div>
-<section class="filters">
-  <input id="q" type="search" placeholder="Search a game (ignores date filters)">
-  <div class="row">
-    <select id="year"></select>
-    <select id="when"><option value="released">Released</option><option value="upcoming">Upcoming</option><option value="all">Any date</option></select>
-    <select id="sort"><option value="new">Newest first</option><option value="old">Soonest / oldest</option><option value="score">Highest score</option></select>
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
+    </symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 6 6 6-6 6"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m20 6-11 11-5-5"/>
+    </symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </symbol>
+    <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3h7v7M21 3l-9 9"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="m19 6-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>
+    </symbol>
+  </svg>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg class="icon"><use href="#i-target"></use></svg>
+        </div>
+        <div class="brand-copy">
+          <h1>Game Finder</h1>
+          <p class="brand-sub">NoobFeed coverage</p>
+        </div>
+      </div>
+      <button id="sync" class="btn btn-primary" type="button" title="Sync games and posts">
+        <svg class="icon sync-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+        <span class="sync-label">Sync</span>
+      </button>
+    </header>
+
+    <div id="status" class="status loading" role="status" aria-live="polite">Loading…</div>
+
+    <section class="filters" aria-label="Filters">
+      <div class="search">
+        <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+        <input id="q" type="search" placeholder="Search a game…" autocomplete="off" spellcheck="false" aria-label="Search games">
+        <button id="clear-q" class="clear-q" type="button" aria-label="Clear search" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div class="filter-row">
+        <div class="select">
+          <select id="year" aria-label="Release year"></select>
+          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </div>
+        <div class="select">
+          <select id="when" aria-label="Release window">
+            <option value="released">Released</option>
+            <option value="upcoming">Upcoming</option>
+            <option value="all">Any date</option>
+          </select>
+          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </div>
+        <div class="select">
+          <select id="sort" aria-label="Sort order">
+            <option value="new">Newest first</option>
+            <option value="old">Soonest / oldest</option>
+            <option value="score">Highest score</option>
+          </select>
+          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </div>
+      </div>
+      <div class="filter-row secondary">
+        <div class="select grow">
+          <select id="cov" aria-label="Coverage filter">
+            <option value="all">All coverage</option>
+            <option value="unc">Uncovered only</option>
+            <option value="need">Uncovered + thin</option>
+            <option value="noguide">No guide yet</option>
+          </select>
+          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="scored">
+          <span class="toggle-ui"><span class="check-box"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>Rated only</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="adult">
+          <span class="toggle-ui"><span class="check-box"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>Hide 18+</span>
+        </label>
+      </div>
+    </section>
+
+    <div id="summary" class="summary"></div>
+
+    <div class="list-card">
+      <div id="list-head" class="list-head" hidden>
+        <span>Game</span>
+        <span>Released</span>
+        <span>Score</span>
+        <span>Coverage</span>
+        <span></span>
+      </div>
+      <ul id="list" class="list"></ul>
+      <div id="empty" class="empty" hidden>
+        <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg></div>
+        <p class="empty-title">No games found</p>
+        <p class="empty-text">Try adjusting your search or filters.</p>
+        <button id="empty-action" class="btn" type="button">Reset filters</button>
+      </div>
+    </div>
+
+    <button id="more" class="more" type="button" hidden>
+      <span>Show more</span>
+      <span id="more-count" class="more-count"></span>
+      <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+    </button>
+
+    <details id="settings" class="settings">
+      <summary>
+        <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+        <span class="settings-label">Settings</span>
+        <span id="settings-meta" class="settings-meta">Since 2025</span>
+        <svg class="icon chev" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+      </summary>
+      <div class="settings-panel">
+        <div class="field">
+          <label for="depth">Post history to sync</label>
+          <div class="select">
+            <select id="depth">
+              <option value="2026-01-01">Since 2026</option>
+              <option value="2025-01-01">Since 2025</option>
+              <option value="2024-01-01">Since 2024</option>
+              <option value="2020-01-01">Since 2020</option>
+              <option value="1990-01-01">Everything (slow)</option>
+            </select>
+            <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </div>
+        </div>
+        <div class="field">
+          <label for="ignore">Ignored categories</label>
+          <input id="ignore" type="text" placeholder="hardware, deals" spellcheck="false">
+          <p class="hint">Comma-separated. Posts in these categories won't count as coverage.</p>
+        </div>
+        <div class="field">
+          <span class="field-label">Categories seen</span>
+          <div id="cats" class="cats"></div>
+        </div>
+        <div class="settings-actions">
+          <button id="full" class="btn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+            Full re-sync
+          </button>
+          <button id="clear" class="btn btn-danger" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+            Clear cache
+          </button>
+        </div>
+      </div>
+    </details>
   </div>
-  <div class="row">
-    <select id="cov">
-      <option value="all">All coverage</option>
-      <option value="unc">Uncovered only</option>
-      <option value="need">Uncovered + thin</option>
-      <option value="noguide">No guide yet</option>
-    </select>
-    <label><input type="checkbox" id="scored"> Rated only</label>
-    <label><input type="checkbox" id="adult"> Hide 18+</label>
-  </div>
-</section>
-<div id="summary" class="summary"></div>
-<ul id="list"></ul>
-<button id="more" hidden>Show more</button>
-<details id="settings"><summary>Settings</summary>
-  <label>Post history to sync
-    <select id="depth">
-      <option value="2026-01-01">Since 2026</option><option value="2025-01-01">Since 2025</option>
-      <option value="2024-01-01">Since 2024</option><option value="2020-01-01">Since 2020</option>
-      <option value="1990-01-01">Everything (slow)</option>
-    </select></label>
-  <label>Ignore post categories (comma separated)<input id="ignore"></label>
-  <div id="cats" class="hint"></div>
-  <div class="row"><button id="full">Full re-sync</button><button id="clear">Clear cache</button></div>
-</details>
-<script src="panel.js"></script>
-</body></html>
+
+  <script src="panel.js"></script>
+</body>
+</html>
