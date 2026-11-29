@@ -9,7 +9,10 @@ const save=()=>chrome.storage.local.set({S});
 const bd=iso=>new Date(Date.parse(iso)+6*36e5).toISOString().slice(0,10);
 const today=bd(new Date().toISOString()),cy=+today.slice(0,4);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const norm=s=>' '+String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,' ').trim()+' ';
+const plain=s=>String(s).toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
+const norm=s=>' '+plain(s)+' ';
+const keys=new Map(); // search key per game id, so typing stays fast
+const keyOf=g=>{let k=keys.get(g.id);if(k===undefined)keys.set(g.id,k=plain(g.t));return k};
 const num=n=>Number(n||0).toLocaleString('en-US');
 const prettyDate=d=>d?new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'';
 const ago=t=>{
@@ -28,49 +31,94 @@ const status=(t,bad)=>{
   e.className='status'+(bad?' bad':'')+(busy&&!bad?' busy':'');
 };
 const fmt=g=>!g.d?'TBA':g.y?g.d.slice(0,4)+' (year only)':prettyDate(g.d);
+const isReleased=g=>!!g.d&&(g.y?+g.d.slice(0,4)<cy:g.d<=today);
+const isUpcoming=g=>!!g.d&&!isReleased(g);
 const yearOk=d=>{const y=+d.slice(0,4);return S.year==='cur'?y===cy:S.year==='two'?y>=cy-1&&y<=cy:S.year==='all'?true:y===+S.year};
 
-async function getJson(path,tries=3){
+class ApiError extends Error{constructor(m,status){super(m);this.status=status}}
+async function getJson(path,{tries=3,ms=30000}={}){
   for(let i=0;;i++){
+    const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
     try{
-      const r=await fetch(BASE+path,{credentials:'include',headers:{Accept:'application/json'}});
-      if(!r.ok)throw new Error(r.status+' on '+path);
-      return await r.json();
-    }catch(e){if(i>=tries-1)throw e;await new Promise(r=>setTimeout(r,500*(i+1)))}
+      const r=await fetch(BASE+path,{credentials:'include',headers:{Accept:'application/json'},signal:ac.signal});
+      if(!r.ok)throw new ApiError(`HTTP ${r.status} on ${path}`,r.status);
+      const txt=await r.text();
+      try{return JSON.parse(txt)}
+      catch{throw new ApiError('The server sent a web page instead of data (your session may have expired)',401)}
+    }catch(e){
+      if(e.name==='AbortError')e=new ApiError(`Timed out after ${ms/1000}s on ${path}`,0);
+      if(i>=tries-1||[401,403,404,422].includes(e.status))throw e;
+      await new Promise(r=>setTimeout(r,500*(i+1)));
+    }finally{clearTimeout(t)}
   }
 }
+const day=s=>!s?null:s.length===10?s:bd(s);
+const mapGame=g=>({id:g.id,t:g.title,s:g.slug,d:day(g.release_date),y:!!g.is_year,a:!!g.is_adult,sc:g.score??null});
+function setGames(list){games=list;keys.clear()}
 async function syncGames(){
   status('Fetching games…');
-  const raw=await getJson('/get-game'),arr=Array.isArray(raw)?raw:raw.data;
-  games=arr.map(g=>({id:g.id,t:g.title,s:g.slug,d:g.release_date?bd(g.release_date):null,y:!!g.is_year,a:!!g.is_adult,sc:g.score}));
+  const raw=await getJson('/get-game',{tries:2,ms:120000}),arr=Array.isArray(raw)?raw:raw.data;
+  setGames(arr.map(mapGame));
   meta.gt=Date.now();await chrome.storage.local.set({games,meta});
 }
+async function syncNewGames(){ // newest pages of /game-index until we reach games we already have
+  status('Checking for new games…');
+  const known=new Set(games.map(g=>g.id)),fresh=[];
+  for(let n=1;n<=30;n++){
+    const items=(await getJson(`/game-index?page=${n}`)).data||[];
+    fresh.push(...items.filter(g=>!known.has(g.id)).map(mapGame));
+    if(!items.length||items.some(g=>known.has(g.id)))break;
+  }
+  if(fresh.length){setGames([...fresh,...games]);await chrome.storage.local.set({games,meta})}
+}
 const cp=p=>({id:p.id,g:p.game_id,t:p.title,s:p.slug,d:p.published_at||(p.created_at||'').slice(0,10),c:p.categories?.slug||'',u:p.subscriber?.username||'',ok:!!(p.status&&p.is_visible)});
-async function syncPosts(full){
+const PS=50; // posts per request when the API allows it (100 made single requests too slow)
+const coveredFrom=()=>meta.hd||posts.reduce((m,p)=>p.d&&p.d<m?p.d:m,'9999'); // older caches have no marker: use their oldest post
+const isoDay=ms=>new Date(ms).toISOString().slice(0,10);
+async function syncPosts(needFull){
+  const was=coveredFrom(); // how far back the cache was complete before this crawl
   // find out whether the API accepts a bigger page size (fewer requests)
   let pk=meta.pk,first;
   if(pk===undefined){
     pk='';first=await getJson('/blog-index?page=1');
+    let failed=false;
     for(const k of ['per_page','limit','perPage','size']){
-      try{const j=await getJson(`/blog-index?page=1&${k}=100`,1);
-        if((j.data||[]).length>first.data.length){pk=k;first=j;break}}catch(e){}
+      try{const j=await getJson(`/blog-index?page=1&${k}=${PS}`,{tries:1,ms:20000});
+        if((j.data||[]).length>first.data.length){pk=k;first=j;break}}
+      catch(e){if(!(e.status>=400&&e.status<500))failed=true} // 4xx = unsupported; other errors = retry next sync
     }
-    meta.pk=pk;
-  }else first=await getJson('/blog-index?page=1'+(pk?`&${pk}=100`:''));
-  const size=first.data.length,pages=Math.ceil(first.total/size);
-  const back=new Date(Date.parse(today)-45*864e5).toISOString().slice(0,10);
-  const cutoff=(full||!posts.length)?S.depth:(back>S.depth?back:S.depth);
-  const map=new Map(posts.map(p=>[p.id,p]));
-  const take=items=>{for(const p of items)map.set(p.id,cp(p));
+    if(!failed)meta.pk=pk;
+  }else first=await getJson('/blog-index?page=1'+(pk?`&${pk}=${PS}`:''));
+  const pages=Math.ceil(first.total/first.data.length);
+  // quick syncs reach back 45 days, or to a week before the last sync if that is older
+  const since=isoDay(Math.min(Date.parse(today)-45*864e5,(meta.pt||Date.now())-7*864e5));
+  const cutoff=needFull?S.depth:(since>S.depth?since:S.depth);
+  const map=new Map(posts.map(p=>[p.id,p])),seen=new Set();
+  const take=items=>{for(const p of items){seen.add(p.id);map.set(p.id,cp(p))}
     return items.length>0&&items.every(p=>(p.published_at||p.created_at||'').slice(0,10)<cutoff)};
-  let stop=take(first.data),n=2;
-  while(!stop&&n<=pages){
-    status(`Fetching posts… page ${n}/${pages}`);
-    const batch=[];while(batch.length<5&&n<=pages)batch.push(n++);
-    const res=await Promise.all(batch.map(k=>getJson(`/blog-index?page=${k}`+(pk?`&${pk}=100`:''))));
-    for(const r of res)stop=take(r.data||[]);
+  const size=first.data.length;
+  const rs=meta.rs&&meta.rs.pk===pk&&meta.rs.size===size&&meta.rs.cutoff===cutoff?meta.rs:null; // unfinished crawl to continue
+  let stop=take(first.data),n=rs?Math.max(2,rs.next):2,done=n-1;
+  try{
+    while(!stop&&n<=pages){
+      status(`Fetching posts… page ${n}/${pages}`+(rs?' (resuming)':''));
+      const batch=[];while(batch.length<3&&n<=pages)batch.push(n++);
+      const res=await Promise.all(batch.map(k=>getJson(`/blog-index?page=${k}`+(pk?`&${pk}=${PS}`:''),{tries:2,ms:90000})));
+      for(const r of res){stop=take(r.data||[]);done++}
+    }
+  }catch(e){
+    // keep everything fetched so far; the next Sync continues from here instead of starting over
+    posts=[...map.values()];meta.rs={pk,size,cutoff,next:done+1};
+    await chrome.storage.local.set({posts,meta});
+    e.saved=true;throw e;
   }
+  if(!rs){ // posts deleted on the site: only safe to prune after a complete crawl from the top
+    const safe=isoDay(Date.parse(cutoff)+7*864e5);
+    for(const [id,p] of map)if(p.d>=safe&&!seen.has(id))map.delete(id);
+  }
+  delete meta.rs;
   posts=[...map.values()];meta.pt=Date.now();
+  if(needFull)meta.hd=was<cutoff?was:cutoff; // deepest date we have fully synced
   await chrome.storage.local.set({posts,meta});
 }
 function setSyncing(on){
@@ -84,39 +132,54 @@ function setSyncing(on){
   const clear=$('clear');
   if(clear)clear.disabled=on;
 }
-async function sync({full=false,forceGames=false}={}){
+async function sync({full=false}={}){
   if(busy)return;
   busy=true;setSyncing(true);status('Syncing…');
   if(!games.length)renderLoading();
   try{
-    if(full||forceGames||!games.length||Date.now()-(meta.gt||0)>36e5)await syncGames();
-    await syncPosts(full);
+    if(full||!games.length||Date.now()-(meta.gt||0)>864e5)await syncGames();
+    else await syncNewGames();
+    fillYears();
+    const needFull=full||!posts.length||S.depth<coveredFrom();
+    await syncPosts(needFull);
     busy=false;rebuild();render();
   }catch(e){
     busy=false;
-    const msg='Sync failed: '+e.message+'. Make sure you are logged in at nfapi.noobfeed.com.';
+    const auth=e.status===401||e.status===403;
+    const msg=auth?'Log in at nfapi.noobfeed.com, then press Sync again.':`Sync stopped: ${e.message}. ${e.saved?'Progress is saved, so ':''}press Sync to ${e.saved?'continue':'try again'}.`;
     status(msg,true);
     if(games.length){rebuild();render();status(msg,true)}
     else renderEmptyState('error');
   }finally{
-    busy=false;setSyncing(false);
+    busy=false;setSyncing(false);fillYears();
   }
 }
 function rebuild(){
   const ign=new Set(S.ignore.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean));
-  const use=posts.filter(p=>!ign.has(p.c.toLowerCase())),by=new Map();
+  const use=posts.filter(p=>!ign.has(p.c.toLowerCase())),by=new Map(),maybe=new Map();
   for(const p of use){if(!by.has(p.g))by.set(p.g,[]);by.get(p.g).push({p,m:'id'})}
-  const np=use.map(p=>norm(p.t));
+  // Possible matches: a post title that contains a recent game's name. They are shown but never counted.
+  const cand=[];
+  for(const g of games){
+    if(!g.d||g.d<'2024-01-01')continue;
+    const k=norm(g.t),core=k.trim();
+    if(core.length<(core.includes(' ')?6:8))continue; // too generic to match safely
+    cand.push([g,k]);
+  }
+  for(const p of use){
+    const t=norm(p.t);let best=0,hits=[];
+    for(const [g,k] of cand){ // the longest matching name wins, so "Resident Evil" loses to "Resident Evil Requiem"
+      if(!t.includes(k))continue;
+      if(k.length>best){best=k.length;hits=[g]}else if(k.length===best)hits.push(g);
+    }
+    for(const g of hits){if(g.id===p.g)continue;if(!maybe.has(g.id))maybe.set(g.id,[]);maybe.get(g.id).push({p,m:'title'})}
+  }
+  const byDate=(a,b)=>b.p.d<a.p.d?-1:b.p.d>a.p.d?1:0;
   cov=new Map();
   for(const g of games){
-    const list=(by.get(g.id)||[]).slice();
-    if(g.d&&g.d>='2024-01-01'){ // fallback: post title contains the game's name
-      const k=norm(g.t);
-      if(k.length>=8)use.forEach((p,i)=>{if(p.g!==g.id&&np[i].includes(k))list.push({p,m:'title'})});
-    }
-    list.sort((a,b)=>b.p.d<a.p.d?-1:1);
+    const list=(by.get(g.id)||[]).slice().sort(byDate),possible=(maybe.get(g.id)||[]).sort(byDate);
     const n=list.filter(x=>x.p.ok).length,pend=list.length-n;
-    cov.set(g.id,{posts:list,n,guide:list.some(x=>/guide/i.test(x.p.c)),
+    cov.set(g.id,{posts:list,possible,n,guide:list.some(x=>/guide/i.test(x.p.c)),
       st:n>=2?'covered':n===1?'thin':pend?'claimed':'uncovered'});
   }
   const cats={};posts.forEach(p=>cats[p.c||'(none)']=(cats[p.c||'(none)']||0)+1);
@@ -157,33 +220,31 @@ function renderLoading(){
   $('summary').textContent='';
   $('list').innerHTML=Array.from({length:6},()=>`<li class="game-row skeleton-row" aria-hidden="true"><div class="row-inner"><span class="skeleton skeleton-title"></span><span class="skeleton skeleton-meta"></span><span class="skeleton skeleton-badge"></span><span class="skeleton skeleton-action"></span></div></li>`).join('');
 }
+function postItem(x){
+  const href=`${SITE}/${x.p.c?encodeURIComponent(x.p.c)+'/':''}${encodeURIComponent(x.p.s)}`;
+  const meta=[prettyDate(x.p.d),x.p.u?esc(x.p.u):'',x.p.c?esc(x.p.c):''].filter(Boolean);
+  return `<li><a class="post-link" href="${href}" target="_blank" rel="noopener noreferrer">
+    <span class="post-main">
+      <span class="post-title">${esc(x.p.t)}</span>
+      <span class="post-meta">${meta.map((m,i)=>`${i?'<span class="sep">·</span>':''}<span>${m}</span>`).join('')}${x.p.ok?'':'<span class="post-tag pending">Pending</span>'}${x.m==='title'?'<span class="post-tag match">Title match</span>':''}</span>
+    </span>
+    ${ic('external')}
+  </a></li>`;
+}
 function renderPosts(c){
-  if(!c.posts.length)return'<div class="posts"><div class="posts-empty">No coverage posts yet.</div></div>';
-  return `<div class="posts">
-    <div class="posts-head"><span>Coverage posts</span><span>${num(c.posts.length)}</span></div>
-    <ul>${c.posts.map(x=>{
-      const href=`${SITE}/${x.p.c?esc(x.p.c)+'/':''}${esc(x.p.s)}`;
-      const meta=[prettyDate(x.p.d),x.p.u?esc(x.p.u):'',x.p.c?esc(x.p.c):''].filter(Boolean);
-      return `<li><a class="post-link" href="${href}" target="_blank" rel="noopener noreferrer">
-        <span class="post-main">
-          <span class="post-title">${esc(x.p.t)}</span>
-          <span class="post-meta">${meta.map((m,i)=>`${i?'<span class="sep">·</span>':''}<span>${m}</span>`).join('')}${x.p.ok?'':'<span class="post-tag pending">Pending</span>'}${x.m==='title'?'<span class="post-tag match">Title match</span>':''}</span>
-        </span>
-        ${ic('external')}
-      </a></li>`;
-    }).join('')}</ul>
-  </div>`;
+  const sec=(title,list)=>`<div class="posts-head"><span>${title}</span><span>${num(list.length)}</span></div><ul>${list.map(postItem).join('')}</ul>`;
+  return `<div class="posts">${c.posts.length?sec('Coverage posts',c.posts):'<div class="posts-empty">No coverage posts yet.</div>'}${c.possible.length?sec('Possible matches (title only, not counted)',c.possible):''}</div>`;
 }
 function render(){
-  const q=S.q.trim().toLowerCase();
+  const q=plain(S.q);
   rows=games.filter(g=>{
-    if(q&&!g.t.toLowerCase().includes(q))return false;
+    if(q&&!keyOf(g).includes(q))return false;
     if(S.adult&&g.a)return false;
     if(S.scored&&g.sc==null)return false;
     if(!q){
       if(S.year!=='all'&&(!g.d||!yearOk(g.d)))return false;
-      if(S.when==='released'&&!(g.d&&g.d<=today))return false;
-      if(S.when==='upcoming'&&!(g.d&&g.d>today))return false;
+      if(S.when==='released'&&!isReleased(g))return false;
+      if(S.when==='upcoming'&&!isUpcoming(g))return false;
     }
     const c=cov.get(g.id);if(!c)return true;
     if(S.cov==='unc'&&c.st!=='uncovered')return false;
@@ -196,14 +257,14 @@ function render(){
 
   const list=$('list');
   list.innerHTML=rows.slice(0,limit).map(g=>{
-    const c=cov.get(g.id)||{st:'uncovered',n:0,posts:[]};
+    const c=cov.get(g.id)||{st:'uncovered',n:0,posts:[],possible:[]};
     const isOpen=open.has(g.id),count=c.posts.length;
     const badgeTitle=`${LABEL[c.st]}${count?' · '+count+' coverage post'+(count===1?'':'s'):''}`;
     return `<li class="game-row${isOpen?' is-open':''}" data-id="${g.id}">
       <div class="row-inner">
         <div class="game-title" title="${esc(g.t)}">${esc(g.t)}</div>
         <div class="game-meta"><span class="game-date">${fmt(g)}</span>${g.sc!=null?`<span class="meta-dot" aria-hidden="true">·</span><span class="game-score" title="Score">${esc(g.sc)}</span>`:''}</div>
-        <div class="game-badges"><span class="badge ${c.st}" title="${esc(badgeTitle)}">${LABEL[c.st]}${count?`<span class="badge-count">${num(count)}</span>`:''}</span>${c.guide?'<span class="badge guide" title="A guide post exists">Guide</span>':''}</div>
+        <div class="game-badges"><span class="badge ${c.st}" title="${esc(badgeTitle)}">${LABEL[c.st]}${count?`<span class="badge-count">${num(count)}</span>`:''}</span>${c.guide?'<span class="badge guide" title="A guide post exists">Guide</span>':''}${c.possible.length?`<span class="badge possible" title="${c.possible.length} post${c.possible.length===1?'':'s'} mention this title but are not linked to this game. Not counted as coverage.">Possible<span class="badge-count">${num(c.possible.length)}</span></span>`:''}</div>
         <div class="game-actions">
           <button class="btn btn-xs copy" type="button" data-t="${esc(g.t)}" aria-label="Copy game title">
             <span class="copy-label">Copy</span>
@@ -292,19 +353,19 @@ function bind(){
       limit=150;save();render();
     });
   }
-  $('depth').onchange=()=>{S.depth=$('depth').value;save();updateSettingsMeta()};
+  $('depth').onchange=()=>{S.depth=$('depth').value;save();updateSettingsMeta();if(S.depth<coveredFrom())sync()}; // going further back re-syncs automatically
   $('ignore').onchange=()=>{S.ignore=$('ignore').value;save();rebuild();render()};
-  $('sync').onclick=()=>sync({forceGames:true});
+  $('sync').onclick=()=>sync();
   $('full').onclick=()=>sync({full:true});
   $('clear').onclick=async()=>{
     await chrome.storage.local.remove(['games','posts','meta']);
-    games=[];posts=[];meta={};open.clear();rebuild();render();
+    setGames([]);posts=[];meta={};open.clear();rebuild();render();
     status('Cache cleared. Sync to reload games and posts.');
   };
   $('more').onclick=()=>{limit+=150;render()};
   $('clear-q').onclick=()=>{$('q').value='';S.q='';save();syncSearchClear();render();$('q').focus()};
   $('empty-action').onclick=()=>{
-    if($('empty-action').dataset.action==='sync'){sync({forceGames:true});return}
+    if($('empty-action').dataset.action==='sync'){sync();return}
     resetFilters();
   };
   $('list').onclick=e=>{

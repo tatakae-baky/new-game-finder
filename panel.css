@@ -303,6 +303,7 @@ h1{margin:0;font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.02em
   margin-right:5px;box-shadow:0 0 0 2px var(--danger-bg);
 }
 .badge.guide{color:var(--accent);background:transparent;border-color:var(--accent-line)}
+.badge.possible{color:var(--text-3,var(--text-2));background:transparent;border-color:var(--border);border-style:dashed}
 .row-toggle{
   display:grid;place-items:center;width:22px;height:22px;padding:0;
   border:1px solid transparent;border-radius:6px;background:transparent;
@@ -468,7 +469,7 @@ h1{margin:0;font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.02em
   .game-date{grid-area:date;align-self:center;font-size:11px;color:var(--text-3)}
   .meta-dot{display:none}
   .game-score{grid-area:score;align-self:center;font-size:11px}
-  .game-badges{justify-self:start;align-self:center;padding-top:0;flex-wrap:nowrap}
+  .game-badges{justify-self:start;align-self:center;padding-top:0;flex-wrap:wrap}
   .game-actions{justify-self:end;align-self:center}
   .posts{padding:9px 14px 11px}
   .skeleton-title{width:45%}
