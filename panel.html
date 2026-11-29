@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NoobFeed Game Finder</title><link rel="stylesheet" href="panel.css"></head>
+<body>
+<header><h1>Game Finder</h1><button id="sync">Sync</button></header>
+<div id="status" class="status">Loading…</div>
+<section class="filters">
+  <input id="q" type="search" placeholder="Search a game (ignores date filters)">
+  <div class="row">
+    <select id="year"></select>
+    <select id="when"><option value="released">Released</option><option value="upcoming">Upcoming</option><option value="all">Any date</option></select>
+    <select id="sort"><option value="new">Newest first</option><option value="old">Soonest / oldest</option><option value="score">Highest score</option></select>
+  </div>
+  <div class="row">
+    <select id="cov">
+      <option value="all">All coverage</option>
+      <option value="unc">Uncovered only</option>
+      <option value="need">Uncovered + thin</option>
+      <option value="noguide">No guide yet</option>
+    </select>
+    <label><input type="checkbox" id="scored"> Rated only</label>
+    <label><input type="checkbox" id="adult"> Hide 18+</label>
+  </div>
+</section>
+<div id="summary" class="summary"></div>
+<ul id="list"></ul>
+<button id="more" hidden>Show more</button>
+<details id="settings"><summary>Settings</summary>
+  <label>Post history to sync
+    <select id="depth">
+      <option value="2026-01-01">Since 2026</option><option value="2025-01-01">Since 2025</option>
+      <option value="2024-01-01">Since 2024</option><option value="2020-01-01">Since 2020</option>
+      <option value="1990-01-01">Everything (slow)</option>
+    </select></label>
+  <label>Ignore post categories (comma separated)<input id="ignore"></label>
+  <div id="cats" class="hint"></div>
+  <div class="row"><button id="full">Full re-sync</button><button id="clear">Clear cache</button></div>
+</details>
+<script src="panel.js"></script>
+</body></html>

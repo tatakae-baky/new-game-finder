@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "NoobFeed Game Finder",
+  "version": "1.0.0",
+  "description": "Find new games that have no NoobFeed article or guide yet.",
+  "action": { "default_title": "Open Game Finder" },
+  "side_panel": { "default_path": "panel.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel", "storage", "unlimitedStorage"],
+  "host_permissions": ["https://nfapi.noobfeed.com/*"]
+}
