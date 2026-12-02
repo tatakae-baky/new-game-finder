@@ -82,7 +82,7 @@
           S: {
             year: P.get('year') || 'cur', when: P.get('when') || 'released',
             sort: P.get('sort') || 'score', cov: P.get('cov') || 'all',
-            scored: false, adult: false, q: location.search.includes('empty') ? 'zzzz' : '',
+            score: P.get('score') || 'any', adult: false, q: location.search.includes('empty') ? 'zzzz' : '',
             depth: '2025-01-01', ignore: 'hardware'
           },
           games, posts,

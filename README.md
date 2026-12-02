@@ -21,7 +21,7 @@ The extension only reads data (GET requests) and needs you to be logged in. If a
 - **Newest release** / **Oldest release** order by release date.
 - **Recently listed** puts the games added most recently in the NoobFeed backend first. The listing date comes from the game record's `created_at`; when the API omits it, the auto-increment `id` is used, which carries the same insertion order. Rows show how long ago they were listed.
 - **Newest guide** puts the game whose guide was published most recently first. Only published guide posts count, and games with no published guide come last. While this sort is on, the Guide badge shows the guide's age.
-- **Highest score** orders by score.
+- **Highest score** orders by score (unrated games last), breaking ties by newest release and then title.
 - The release year and release window filters still apply while sorting, so pick **All years** and **Any date** to sort the whole list.
 
 ## Syncing

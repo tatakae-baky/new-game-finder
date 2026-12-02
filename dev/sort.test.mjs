@@ -23,21 +23,22 @@ const POSTS = [
   // A pending guide: it shows the Guide badge but must not make the game look freshly guided.
   {id: 4, g: 4, t: 'Delta guide', s: 'delta-guide', d: '2026-11-30', c: 'guides', u: 'e', ok: false}
 ];
-const SETTINGS = {year: 'all', when: 'all', sort: 'new', cov: 'all', scored: false, adult: false, q: '', depth: '2020-01-01', ignore: 'hardware'};
+const SETTINGS = {year: 'all', when: 'all', sort: 'new', cov: 'all', score: 'any', adult: false, q: '', depth: '2020-01-01', ignore: 'hardware'};
 
 function makeEl(id) {
+  const kids = new Map();
   return {
     id, value: '', checked: false, textContent: '', innerHTML: '', className: '', hidden: false, disabled: false,
     dataset: {}, options: [], selectedOptions: [{textContent: ''}],
     classList: {toggle() {}, add() {}, remove() {}, contains: () => false},
     addEventListener() {}, setAttribute() {}, removeAttribute() {}, focus() {}, blur() {},
-    querySelector: () => makeEl(`${id}-child`),
+    querySelector: sel => {if (!kids.has(sel)) kids.set(sel, makeEl(`${id}:${sel}`)); return kids.get(sel);},
     querySelectorAll: () => [],
     closest: () => null
   };
 }
 
-function load({games = GAMES, posts = POSTS} = {}) {
+function load({games = GAMES, posts = POSTS, settings = SETTINGS} = {}) {
   const els = new Map();
   const document = {
     getElementById(id) {
@@ -51,7 +52,7 @@ function load({games = GAMES, posts = POSTS} = {}) {
   const chrome = {
     storage: {
       local: {
-        get: async () => ({S: {...SETTINGS}, games, posts, meta: {pt: Date.now()}}),
+        get: async () => ({S: {...settings}, games, posts, meta: {pt: Date.now()}}),
         set: async () => {},
         remove: async () => {}
       }
@@ -67,7 +68,12 @@ function load({games = GAMES, posts = POSTS} = {}) {
   // The trailing line runs in the same script scope, so it can reach panel.js internals.
   vm.runInContext(`${source}
 ;globalThis.__panel={get S(){return S},render,rebuild,cov:()=>cov};`, sandbox);
-  return {api: sandbox.__panel, rowHtml: () => els.get('list').innerHTML};
+  return {
+    api: sandbox.__panel,
+    rowHtml: () => els.get('list').innerHTML,
+    summaryHtml: () => els.get('summary').innerHTML,
+    emptyText: () => els.get('empty').querySelector('.empty-text').textContent
+  };
 }
 
 const tick = () => new Promise(r => setTimeout(r, 20));
@@ -111,6 +117,46 @@ await tick();
 fallback.api.S.sort = 'listed';
 fallback.api.render();
 check('listing order falls back to id', order(fallback.rowHtml()), [4, 3, 2, 1]);
+
+// Score sort: unrated games last (even after 0), ties broken by newest release then title.
+const SCORE_GAMES = [
+  {id: 1, t: 'Zelda', s: 'zelda', d: '2026-05-01', y: false, a: false, sc: 85},
+  {id: 2, t: 'Alpha', s: 'alpha', d: '2026-05-01', y: false, a: false, sc: 85},
+  {id: 3, t: 'Beta', s: 'beta', d: '2026-08-01', y: false, a: false, sc: 85},
+  {id: 4, t: 'Omega', s: 'omega', d: null, y: false, a: false, sc: 85},
+  {id: 5, t: 'Top Old', s: 'top-old', d: '2020-01-01', y: false, a: false, sc: 95},
+  {id: 6, t: 'Zero', s: 'zero', d: '2025-01-01', y: false, a: false, sc: 0},
+  {id: 7, t: 'Unrated Old', s: 'unrated-old', d: '2026-04-01', y: false, a: false, sc: null},
+  {id: 8, t: 'Unrated New', s: 'unrated-new', d: '2026-11-01', y: false, a: false, sc: null}
+];
+const scoreCtx = load({games: SCORE_GAMES, posts: []});
+await tick();
+scoreCtx.api.S.sort = 'score';
+scoreCtx.api.render();
+check('score sort puts unrated last and breaks ties by newest release then title', order(scoreCtx.rowHtml()), [5, 3, 2, 1, 4, 6, 8, 7]);
+check('score=any omits hidden-by-score notice', /hidden by score/.test(scoreCtx.summaryHtml()), false);
+
+// Min-score filter: Rated keeps 0 and hides null; thresholds filter by score; hidden count is shown.
+scoreCtx.api.S.score = 'rated';
+scoreCtx.api.render();
+check('score=rated keeps 0 and hides unrated', order(scoreCtx.rowHtml()), [5, 3, 2, 1, 4, 6]);
+check('score=rated shows 2 hidden by score', /2 hidden by score/.test(scoreCtx.summaryHtml()), true);
+
+scoreCtx.api.S.score = '90';
+scoreCtx.api.render();
+check('score=90 filters to 90+ and shows 7 hidden by score', [order(scoreCtx.rowHtml()), /7 hidden by score/.test(scoreCtx.summaryHtml())], [[5], true]);
+
+// When score filter hides every matching game, the empty state explains how many were hidden.
+const allHidden = load({games: SCORE_GAMES.filter(g => g.id !== 5), posts: []});
+await tick();
+allHidden.api.S.score = '90';
+allHidden.api.render();
+check('empty state shows hidden-by-score count', /7 games are hidden by the score filter/.test(allHidden.emptyText()), true);
+
+// Legacy scored=true storage migration maps to score='rated'.
+const migrated = load({games: SCORE_GAMES, posts: [], settings: {year: 'all', when: 'all', sort: 'score', cov: 'all', scored: true, adult: false, q: '', depth: '2020-01-01', ignore: 'hardware'}});
+await tick();
+check('legacy scored=true migrates to score=rated', [migrated.api.S.score, order(migrated.rowHtml())], ['rated', [5, 3, 2, 1, 4, 6]]);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 const BASE='https://nfapi.noobfeed.com',SITE='https://www.noobfeed.com';
 const $=id=>document.getElementById(id);
-const DEF={year:'cur',when:'released',sort:'new',cov:'all',scored:false,adult:false,q:'',depth:'2025-01-01',ignore:'hardware'};
+const DEF={year:'cur',when:'released',sort:'new',cov:'all',score:'any',adult:false,q:'',depth:'2025-01-01',ignore:'hardware'};
 const LABEL={uncovered:'Uncovered',claimed:'Pending',thin:'Thin',covered:'Covered'};
 let S={...DEF},games=[],posts=[],meta={},cov=new Map(),rows=[],limit=150,busy=false;
 const open=new Set();
@@ -40,6 +40,8 @@ const fmt=g=>!g.d?'TBA':g.y?g.d.slice(0,4)+' (year only)':prettyDate(g.d);
 const isReleased=g=>!!g.d&&(g.y?+g.d.slice(0,4)<cy:g.d<=today);
 const isUpcoming=g=>!!g.d&&!isReleased(g);
 const yearOk=d=>{const y=+d.slice(0,4);return S.year==='cur'?y===cy:S.year==='two'?y>=cy-1&&y<=cy:S.year==='all'?true:y===+S.year};
+const hasScore=g=>g.sc!=null&&g.sc!==''&&Number.isFinite(+g.sc);
+const scoreOk=g=>S.score==='any'||(hasScore(g)&&(S.score==='rated'||+g.sc>=+S.score));
 
 class ApiError extends Error{constructor(m,status){super(m);this.status=status}}
 async function getJson(path,{tries=3,ms=30000}={}){
@@ -210,7 +212,7 @@ function showEmpty({icon,title,text,action,label}){
   b.hidden=!action;
   if(action){b.textContent=label;b.dataset.action=action}
 }
-function renderEmptyState(mode){
+function renderEmptyState(mode,hiddenByScore=0){
   $('list').hidden=true;
   $('list-head').hidden=true;
   $('more').hidden=true;
@@ -220,6 +222,8 @@ function renderEmptyState(mode){
     showEmpty({icon:'alert',title:'Could not load games',text:'Check that you are logged in at nfapi.noobfeed.com, then try again.',action:'sync',label:'Retry sync'});
   }else if(!games.length){
     showEmpty({icon:'refresh',title:'No games yet',text:'Sync to pull the latest games and coverage from NoobFeed.',action:'sync',label:'Sync now'});
+  }else if(S.score!=='any'&&hiddenByScore>0){
+    showEmpty({icon:'search',title:'No games match',text:`${num(hiddenByScore)} ${hiddenByScore===1?'game is':'games are'} hidden by the score filter. Loosen it or reset filters.`,action:'reset',label:'Reset filters'});
   }else{
     showEmpty({icon:'search',title:'No games match',text:'Try a different search or loosen the filters.',action:'reset',label:'Reset filters'});
   }
@@ -249,34 +253,44 @@ function renderPosts(c){
 }
 function render(){
   const q=plain(S.q);
+  let hiddenByScore=0;
   rows=games.filter(g=>{
     if(q&&!keyOf(g).includes(q))return false;
     if(S.adult&&g.a)return false;
-    if(S.scored&&g.sc==null)return false;
     if(!q){
       if(S.year!=='all'&&(!g.d||!yearOk(g.d)))return false;
       if(S.when==='released'&&!isReleased(g))return false;
       if(S.when==='upcoming'&&!isUpcoming(g))return false;
     }
-    const c=cov.get(g.id);if(!c)return true;
-    if(S.cov==='unc'&&c.st!=='uncovered')return false;
-    if(S.cov==='need'&&c.st!=='uncovered'&&c.st!=='thin')return false;
-    if(S.cov==='noguide'&&c.guide)return false;
+    const c=cov.get(g.id);
+    if(c){
+      if(S.cov==='unc'&&c.st!=='uncovered')return false;
+      if(S.cov==='need'&&c.st!=='uncovered'&&c.st!=='thin')return false;
+      if(S.cov==='noguide'&&c.guide)return false;
+    }
+    if(!scoreOk(g)){hiddenByScore++;return false}
     return true;
   });
-  const ts=(a,b)=>(b.sc??-1)-(a.sc??-1)||a.t.localeCompare(b.t);
-  const byNew=(a,b)=>(b.d||'').localeCompare(a.d||'')||ts(a,b);
+  // Highest score puts unrated games last and breaks ties by newest release, then title.
+  const byScore=(a,b)=>{
+    const ar=hasScore(a),br=hasScore(b);
+    if(ar!==br)return ar?-1:1;
+    return (ar?+b.sc-+a.sc:0)||(b.d||'').localeCompare(a.d||'')||a.t.localeCompare(b.t);
+  };
+  const byNew=(a,b)=>(b.d||'').localeCompare(a.d||'')||byScore(a,b);
   // Backend listing order: created_at when both rows have it, else the auto-increment id.
   const byListed=(a,b)=>a.cd&&b.cd?b.cd.localeCompare(a.cd)||(+b.id||0)-(+a.id||0):(+b.id||0)-(+a.id||0);
   // Recently guided first; games with no published guide get -1 and land at the bottom.
   const guideTs=g=>{const d=cov.get(g.id)?.gd;return d?Date.parse(d):-1};
   const byGuide=(a,b)=>guideTs(b)-guideTs(a)||byNew(a,b);
-  const cmp=S.sort==='score'?ts
-    :S.sort==='old'?(a,b)=>(a.d||'9999').localeCompare(b.d||'9999')||ts(a,b)
+  const cmp=S.sort==='score'?byScore
+    :S.sort==='old'?(a,b)=>(a.d||'9999').localeCompare(b.d||'9999')||byScore(a,b)
     :S.sort==='listed'?byListed
     :S.sort==='guides'?byGuide
     :byNew;
   rows.sort(cmp);
+  const scoreWrap=$('score').closest('.select-inline');
+  if(scoreWrap)scoreWrap.classList.toggle('is-active',S.score!=='any');
 
   const list=$('list');
   list.innerHTML=rows.slice(0,limit).map(g=>{
@@ -308,7 +322,7 @@ function render(){
   list.hidden=!hasRows;
   $('list-head').hidden=!hasRows;
   $('empty').hidden=hasRows;
-  if(!hasRows)renderEmptyState();
+  if(!hasRows)renderEmptyState(undefined,hiddenByScore);
 
   const more=$('more');
   more.hidden=rows.length<=limit;
@@ -324,7 +338,8 @@ function render(){
         ?`<span class="notice">${ic('alert')}<span>No post history is synced yet, so coverage may be inaccurate. Raise the history depth in Settings and re-sync.</span></span>`
         :`<span class="notice">${ic('alert')}<span>Some games predate the synced post history (${prettyDate(oldest)}), so they may wrongly show as uncovered. Raise the history depth in Settings.</span></span>`;
     }
-    $('summary').innerHTML=`<strong>${num(rows.length)}</strong> ${rows.length===1?'game':'games'}<span class="summary-sep">·</span><span class="summary-unc">${num(unc)} uncovered</span>${notice}`;
+    const scorePart=S.score!=='any'?`<span class="summary-sep">·</span><span class="summary-hidden">${num(hiddenByScore)} hidden by score</span>`:'';
+    $('summary').innerHTML=`<strong>${num(rows.length)}</strong> ${rows.length===1?'game':'games'}<span class="summary-sep">·</span><span class="summary-unc">${num(unc)} uncovered</span>${scorePart}${notice}`;
   }
   const oldestLabel=oldest==='9999'?'—':prettyDate(oldest);
   const postPart=posts.length?`${num(posts.length)} posts since ${oldestLabel}`:'no posts synced';
@@ -364,13 +379,13 @@ function toggleRow(id,restoreFocus=false){
   if(btn)btn.focus({preventScroll:true});
 }
 function resetFilters(){
-  S={...S,q:DEF.q,year:DEF.year,when:DEF.when,sort:DEF.sort,cov:DEF.cov,scored:DEF.scored,adult:DEF.adult};
-  for(const k of ['q','year','when','sort','cov'])$(k).value=S[k];
-  $('scored').checked=false;$('adult').checked=false;
+  S={...S,q:DEF.q,year:DEF.year,when:DEF.when,sort:DEF.sort,cov:DEF.cov,score:DEF.score,adult:DEF.adult};
+  for(const k of ['q','year','when','sort','cov','score'])$(k).value=S[k];
+  $('adult').checked=false;
   limit=150;save();syncSearchClear();render();$('q').focus();
 }
 function bind(){
-  for(const k of ['q','year','when','sort','cov','scored','adult']){
+  for(const k of ['q','year','when','sort','cov','score','adult']){
     const el=$(k),box=el.type==='checkbox';
     el.addEventListener('input',()=>{
       S[k]=box?el.checked:el.value;
@@ -405,12 +420,15 @@ function bind(){
 }
 (async()=>{
   const d=await chrome.storage.local.get(['S','games','posts','meta']);
-  S={...DEF,...d.S};games=d.games||[];posts=d.posts||[];meta=d.meta||{};
+  S={...DEF,...d.S};
+  if(S.scored&&!d.S?.score)S.score='rated';
+  delete S.scored;
+  games=d.games||[];posts=d.posts||[];meta=d.meta||{};
   fillYears();
-  for(const k of ['q','when','sort','cov','depth','ignore'])$(k).value=S[k];
+  for(const k of ['q','when','sort','cov','score','depth','ignore'])$(k).value=S[k];
   // A stored value from an older build may not exist in this select any more: fall back to the default.
-  for(const k of ['when','sort','cov'])if(!$(k).value)$(k).value=S[k]=DEF[k];
-  $('scored').checked=S.scored;$('adult').checked=S.adult;
+  for(const k of ['when','sort','cov','score'])if(!$(k).value)$(k).value=S[k]=DEF[k];
+  $('adult').checked=S.adult;
   syncSearchClear();updateSettingsMeta();
   bind();rebuild();
   if(games.length)render();else renderLoading();

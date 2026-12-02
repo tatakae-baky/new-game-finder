@@ -67,7 +67,7 @@
 
     <div id="status" class="status" role="status" aria-live="polite">Loading…</div>
 
-    <section class="filters" aria-label="Filters">
+    <section class="controls" aria-label="Filters and sorting">
       <div class="search">
         <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
         <input id="q" type="search" placeholder="Search a game…" autocomplete="off" spellcheck="false" aria-label="Search games">
@@ -75,21 +75,54 @@
           <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
       </div>
-      <div class="filter-row">
-        <div class="select">
-          <select id="year" aria-label="Release year"></select>
-          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+      <div class="filters" role="group" aria-label="Filters">
+        <div class="filter-row">
+          <div class="select">
+            <select id="year" aria-label="Release year"></select>
+            <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </div>
+          <div class="select">
+            <select id="when" aria-label="Release window">
+              <option value="released">Released</option>
+              <option value="upcoming">Upcoming</option>
+              <option value="all">Any date</option>
+            </select>
+            <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </div>
         </div>
-        <div class="select">
-          <select id="when" aria-label="Release window">
-            <option value="released">Released</option>
-            <option value="upcoming">Upcoming</option>
-            <option value="all">Any date</option>
-          </select>
-          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        <div class="filter-row secondary">
+          <div class="select grow">
+            <select id="cov" aria-label="Coverage filter">
+              <option value="all">All coverage</option>
+              <option value="unc">Uncovered only</option>
+              <option value="need">Uncovered + thin</option>
+              <option value="noguide">No guide yet</option>
+            </select>
+            <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </div>
+          <div class="select-inline">
+            <label class="select-tag" for="score">Score</label>
+            <div class="select">
+              <select id="score">
+                <option value="any">Any</option>
+                <option value="rated">Rated</option>
+                <option value="70">70+</option>
+                <option value="80">80+</option>
+                <option value="90">90+</option>
+              </select>
+              <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+            </div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="adult">
+            <span class="toggle-ui"><span class="check-box"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>Hide 18+</span>
+          </label>
         </div>
-        <div class="select">
-          <select id="sort" aria-label="Sort order">
+      </div>
+      <div class="sort-row" role="group" aria-label="Sort">
+        <label class="sort-label" for="sort">Sort</label>
+        <div class="select sort-select">
+          <select id="sort">
             <option value="new">Newest release</option>
             <option value="old">Oldest release</option>
             <option value="listed">Recently listed</option>
@@ -98,25 +131,6 @@
           </select>
           <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
         </div>
-      </div>
-      <div class="filter-row secondary">
-        <div class="select grow">
-          <select id="cov" aria-label="Coverage filter">
-            <option value="all">All coverage</option>
-            <option value="unc">Uncovered only</option>
-            <option value="need">Uncovered + thin</option>
-            <option value="noguide">No guide yet</option>
-          </select>
-          <svg class="icon select-icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
-        </div>
-        <label class="toggle">
-          <input type="checkbox" id="scored">
-          <span class="toggle-ui"><span class="check-box"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>Rated only</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" id="adult">
-          <span class="toggle-ui"><span class="check-box"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>Hide 18+</span>
-        </label>
       </div>
     </section>
 
