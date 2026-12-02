@@ -24,6 +24,12 @@ const ago=t=>{
   if(h<24)return`${h}h ago`;
   return`${Math.round(h/24)}d ago`;
 };
+// Compact age of a stored Dhaka day: today, 5d, 3mo, 1y. Empty for a missing date.
+const rel=d=>{
+  if(!d)return'';
+  const n=Math.round((Date.parse(today)-Date.parse(d))/864e5);
+  return n<=0?'today':n===1?'1d':n<30?`${n}d`:n<365?`${Math.round(n/30)}mo`:`${Math.round(n/365)}y`;
+};
 const ic=(name,cls='')=>`<svg class="icon${cls?' '+cls:''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 const status=(t,bad)=>{
   const e=$('status');
@@ -53,7 +59,9 @@ async function getJson(path,{tries=3,ms=30000}={}){
   }
 }
 const day=s=>!s?null:s.length===10?s:bd(s);
-const mapGame=g=>({id:g.id,t:g.title,s:g.slug,d:day(g.release_date),y:!!g.is_year,a:!!g.is_adult,sc:g.score??null});
+// cd = the day the game record was added in the NoobFeed backend. The API sends created_at on most
+// rows; when it is absent the auto-increment id still holds insertion order (see byListed below).
+const mapGame=g=>({id:g.id,t:g.title,s:g.slug,d:day(g.release_date),y:!!g.is_year,a:!!g.is_adult,sc:g.score??null,cd:day(g.created_at||g.inserted_at||g.listed_at||g.added_at)});
 function setGames(list){games=list;keys.clear()}
 async function syncGames(){
   status('Fetching games…');
@@ -137,8 +145,11 @@ async function sync({full=false}={}){
   busy=true;setSyncing(true);status('Syncing…');
   if(!games.length)renderLoading();
   try{
-    if(full||!games.length||Date.now()-(meta.gt||0)>864e5)await syncGames();
+    // Coming from a build without listing dates: pull the game list once so cd fills in, then stop.
+    const needCd=!meta.cd&&!games.some(g=>g.cd);
+    if(full||!games.length||needCd||Date.now()-(meta.gt||0)>864e5)await syncGames();
     else await syncNewGames();
+    if(needCd){meta.cd=1;await chrome.storage.local.set({meta})}
     fillYears();
     const needFull=full||!posts.length||S.depth<coveredFrom();
     await syncPosts(needFull);
@@ -179,7 +190,8 @@ function rebuild(){
   for(const g of games){
     const list=(by.get(g.id)||[]).slice().sort(byDate),possible=(maybe.get(g.id)||[]).sort(byDate);
     const n=list.filter(x=>x.p.ok).length,pend=list.length-n;
-    cov.set(g.id,{posts:list,possible,n,guide:list.some(x=>/guide/i.test(x.p.c)),
+    const guides=list.filter(x=>/guide/i.test(x.p.c)),pubGuide=guides.find(x=>x.p.ok);
+    cov.set(g.id,{posts:list,possible,n,guide:guides.length>0,gd:pubGuide?pubGuide.p.d:null,
       st:n>=2?'covered':n===1?'thin':pend?'claimed':'uncovered'});
   }
   const cats={};posts.forEach(p=>cats[p.c||'(none)']=(cats[p.c||'(none)']||0)+1);
@@ -253,18 +265,32 @@ function render(){
     return true;
   });
   const ts=(a,b)=>(b.sc??-1)-(a.sc??-1)||a.t.localeCompare(b.t);
-  rows.sort(S.sort==='score'?ts:S.sort==='old'?(a,b)=>(a.d||'9999').localeCompare(b.d||'9999')||ts(a,b):(a,b)=>(b.d||'').localeCompare(a.d||'')||ts(a,b));
+  const byNew=(a,b)=>(b.d||'').localeCompare(a.d||'')||ts(a,b);
+  // Backend listing order: created_at when both rows have it, else the auto-increment id.
+  const byListed=(a,b)=>a.cd&&b.cd?b.cd.localeCompare(a.cd)||(+b.id||0)-(+a.id||0):(+b.id||0)-(+a.id||0);
+  // Recently guided first; games with no published guide get -1 and land at the bottom.
+  const guideTs=g=>{const d=cov.get(g.id)?.gd;return d?Date.parse(d):-1};
+  const byGuide=(a,b)=>guideTs(b)-guideTs(a)||byNew(a,b);
+  const cmp=S.sort==='score'?ts
+    :S.sort==='old'?(a,b)=>(a.d||'9999').localeCompare(b.d||'9999')||ts(a,b)
+    :S.sort==='listed'?byListed
+    :S.sort==='guides'?byGuide
+    :byNew;
+  rows.sort(cmp);
 
   const list=$('list');
   list.innerHTML=rows.slice(0,limit).map(g=>{
     const c=cov.get(g.id)||{st:'uncovered',n:0,posts:[],possible:[]};
     const isOpen=open.has(g.id),count=c.posts.length;
     const badgeTitle=`${LABEL[c.st]}${count?' · '+count+' coverage post'+(count===1?'':'s'):''}`;
+    // While sorting by listing/guide recency, show the date that produced the position.
+    const gAge=S.sort==='guides'&&c.gd?rel(c.gd):'';
+    const lAge=S.sort==='listed'&&g.cd?rel(g.cd):'';
     return `<li class="game-row${isOpen?' is-open':''}" data-id="${g.id}">
       <div class="row-inner">
         <div class="game-title" title="${esc(g.t)}">${esc(g.t)}</div>
         <div class="game-meta"><span class="game-date">${fmt(g)}</span>${g.sc!=null?`<span class="meta-dot" aria-hidden="true">·</span><span class="game-score" title="Score">${esc(g.sc)}</span>`:''}</div>
-        <div class="game-badges"><span class="badge ${c.st}" title="${esc(badgeTitle)}">${LABEL[c.st]}${count?`<span class="badge-count">${num(count)}</span>`:''}</span>${c.guide?'<span class="badge guide" title="A guide post exists">Guide</span>':''}${c.possible.length?`<span class="badge possible" title="${c.possible.length} post${c.possible.length===1?'':'s'} mention this title but are not linked to this game. Not counted as coverage.">Possible<span class="badge-count">${num(c.possible.length)}</span></span>`:''}</div>
+        <div class="game-badges"><span class="badge ${c.st}" title="${esc(badgeTitle)}">${LABEL[c.st]}${count?`<span class="badge-count">${num(count)}</span>`:''}</span>${c.guide?`<span class="badge guide" title="${c.gd?`Newest guide ${esc(prettyDate(c.gd))}`:'A guide post exists'}">Guide${gAge?`<span class="badge-count">${gAge}</span>`:''}</span>`:''}${c.possible.length?`<span class="badge possible" title="${c.possible.length} post${c.possible.length===1?'':'s'} mention this title but are not linked to this game. Not counted as coverage.">Possible<span class="badge-count">${num(c.possible.length)}</span></span>`:''}${lAge?`<span class="badge listed" title="Listed on NoobFeed ${esc(prettyDate(g.cd))}">Listed<span class="badge-count">${lAge}</span></span>`:''}</div>
         <div class="game-actions">
           <button class="btn btn-xs copy" type="button" data-t="${esc(g.t)}" aria-label="Copy game title">
             <span class="copy-label">Copy</span>
@@ -348,7 +374,7 @@ function bind(){
     const el=$(k),box=el.type==='checkbox';
     el.addEventListener('input',()=>{
       S[k]=box?el.checked:el.value;
-      if(k==='when'){S.sort=S.when==='upcoming'?'old':'new';$('sort').value=S.sort}
+      if(k==='when'&&(S.sort==='new'||S.sort==='old')){S.sort=S.when==='upcoming'?'old':'new';$('sort').value=S.sort}
       if(k==='q')syncSearchClear();
       limit=150;save();render();
     });
@@ -382,6 +408,8 @@ function bind(){
   S={...DEF,...d.S};games=d.games||[];posts=d.posts||[];meta=d.meta||{};
   fillYears();
   for(const k of ['q','when','sort','cov','depth','ignore'])$(k).value=S[k];
+  // A stored value from an older build may not exist in this select any more: fall back to the default.
+  for(const k of ['when','sort','cov'])if(!$(k).value)$(k).value=S[k]=DEF[k];
   $('scored').checked=S.scored;$('adult').checked=S.adult;
   syncSearchClear();updateSettingsMeta();
   bind();rebuild();

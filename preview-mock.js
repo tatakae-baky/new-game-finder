@@ -1,5 +1,6 @@
 (() => {
   const now = Date.now();
+  const P = new URLSearchParams(location.search);
   const slug = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const defs = [
     { t: '007 First Light', d: '2026-05-27', sc: 100, cover: 5, guide: true },
@@ -33,9 +34,11 @@
     { t: 'Ninja Gaiden 4', d: '2026-10-21', sc: 90, cover: 2 },
     { t: 'Mafia: The Old Country', d: '2026-08-08', sc: 88, cover: 1 }
   ];
-  let gid = 1, pid = 1;
-  const games = defs.map(g => ({
-    id: gid++, t: g.t, s: slug(g.t), d: g.d, y: !!g.yearOnly, a: !!g.adult, sc: g.sc
+  let pid = 1;
+  // cd = the day the game was added in the NoobFeed backend, newest first.
+  const listed = i => new Date(now - (i * 3 + 1) * 864e5).toISOString().slice(0, 10);
+  const games = defs.map((g, i) => ({
+    id: i + 1, t: g.t, s: slug(g.t), d: g.d, y: !!g.yearOnly, a: !!g.adult, sc: g.sc, cd: listed(i)
   }));
   const posts = [];
   const cats = ['news', 'reviews', 'features', 'guides'];
@@ -77,7 +80,8 @@
           if (location.search.includes('slow')) await new Promise(r => setTimeout(r, 5000));
           return {
           S: {
-            year: 'cur', when: 'released', sort: 'score', cov: 'all',
+            year: P.get('year') || 'cur', when: P.get('when') || 'released',
+            sort: P.get('sort') || 'score', cov: P.get('cov') || 'all',
             scored: false, adult: false, q: location.search.includes('empty') ? 'zzzz' : '',
             depth: '2025-01-01', ignore: 'hardware'
           },

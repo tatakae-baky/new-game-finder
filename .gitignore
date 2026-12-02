@@ -1,0 +1,23 @@
+# Local browser automation/probing data
+.probe/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Chrome extension build/package artifacts
+*.crx
+*.zip

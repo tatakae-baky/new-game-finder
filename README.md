@@ -17,6 +17,13 @@ The extension only reads data (GET requests) and needs you to be logged in. If a
 - **Possible** means a post title contains the game's name but the post is linked to another game. It is shown for review and never changes the status.
 - Release dates are shifted +6h so they land on the right Dhaka day. Year-only games count as upcoming until their year ends.
 
+## Sorting
+- **Newest release** / **Oldest release** order by release date.
+- **Recently listed** puts the games added most recently in the NoobFeed backend first. The listing date comes from the game record's `created_at`; when the API omits it, the auto-increment `id` is used, which carries the same insertion order. Rows show how long ago they were listed.
+- **Newest guide** puts the game whose guide was published most recently first. Only published guide posts count, and games with no published guide come last. While this sort is on, the Guide badge shows the guide's age.
+- **Highest score** orders by score.
+- The release year and release window filters still apply while sorting, so pick **All years** and **Any date** to sort the whole list.
+
 ## Syncing
 - First run downloads the game list and posts back to the chosen history depth.
 - After that, Sync checks for new games and re-reads the last 45 days of posts (or back to a week before your last sync).
@@ -24,4 +31,5 @@ The extension only reads data (GET requests) and needs you to be logged in. If a
 - Choosing a deeper history depth re-syncs automatically.
 
 ## Development
-`node dev/logic.test.mjs` checks the coverage, sync and network logic in a Node sandbox. `dev/preview.html` renders the panel with mock data in a normal browser tab. It is not part of the extension package.
+`preview.html` renders the panel with mock data in a normal browser tab: `?sort=listed`, `?sort=guides`, `?when=all` and `?year=all` preset the filters, and `?open`, `?settings`, `?empty` and `?slow` exercise the other states. It is not part of the extension package.
+`node dev/sort.test.mjs` checks the sort orders and their badges against a stubbed DOM.

@@ -303,6 +303,7 @@ h1{margin:0;font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.02em
   margin-right:5px;box-shadow:0 0 0 2px var(--danger-bg);
 }
 .badge.guide{color:var(--accent);background:transparent;border-color:var(--accent-line)}
+.badge.listed{color:var(--text-3);background:transparent;border-color:var(--border)}
 .badge.possible{color:var(--text-3,var(--text-2));background:transparent;border-color:var(--border);border-style:dashed}
 .row-toggle{
   display:grid;place-items:center;width:22px;height:22px;padding:0;
